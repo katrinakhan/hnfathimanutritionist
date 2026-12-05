@@ -144,6 +144,9 @@ h1 {
 .cta-button:hover {
     background-color: #B71C1C;
 }
+.cta-button-next {
+    margin-top: 0;
+}
 .video-weight-note {
     max-width: 40rem;
     margin: 16px auto 8px;
