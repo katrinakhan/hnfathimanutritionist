@@ -144,6 +144,14 @@ h1 {
 .cta-button:hover {
     background-color: #B71C1C;
 }
+.video-weight-note {
+    max-width: 40rem;
+    margin: 16px auto 8px;
+    text-align: center;
+    font-size: 15px;
+    line-height: 1.5;
+    color: #333;
+}
 .lock-in-text {
     text-align: center;
     font-size: 14px;

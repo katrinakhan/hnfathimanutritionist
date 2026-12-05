@@ -46,7 +46,7 @@ ARTICLES = [
             {
                 "heading": "A diet gives you rules for a few weeks",
                 "paragraphs": [
-                    "Most diets hand you a food list and a deadline. When the deadline ends, the old meals come back and the weight often comes back with them. That is the cycle HN Fathima went through before she lost 20kg and trained as a nutritionist.",
+                    "Most diets hand you a food list and a deadline. When the deadline ends, the old meals come back and the weight often comes back with them. That is the cycle HN Fathima went through before she lost 26kg and trained as a nutritionist.",
                     "The Easiest Way to Lose Weight is not a 7-day menu. It is a set of lessons you can replay: what to eat, how to train, how to sleep, how stress changes eating, and how to set up your kitchen so you stop sabotaging the plan.",
                 ],
             },
