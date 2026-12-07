@@ -593,11 +593,10 @@ COURSES = {
     "3-day-gut-health": {
         "id": "3-day-gut-health",
         "title": "3-Day Gut Health Challenge",
-        "price_cents": 900,  # $9.00 USD
+        "price_cents": 600,  # $6.00 USD, the price on the page and at checkout
+        "legacy_price_cents": [900],  # earlier $9 payments still open the course
         "currency": "usd",
         "thumbnail": "images/gut-health-course.jpg",
-        "discount_amount_cents": 300,  # code GUT30 charges $6.00
-        "discount_code": "GUT30",
         "short_description": (
             "Three short videos: an elimination day, fermented foods and "
             "hydration, then gut health and mindfulness."

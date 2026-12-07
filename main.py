@@ -128,7 +128,7 @@ def _payment_reference(raw: str) -> str:
 
 
 def _course_price_matches(course: dict, amount, currency: str) -> bool:
-    """True for the list price or the discounted price, such as $6 with GUT30."""
+    """True for the current price, an older price, or a discounted price."""
     if amount is None:
         return False
     try:
@@ -139,6 +139,8 @@ def _course_price_matches(course: dict, amount, currency: str) -> bool:
         return False
     list_price = int(course.get("price_cents") or 0)
     accepted = {list_price}
+    for extra in course.get("legacy_price_cents") or []:
+        accepted.add(int(extra))
     discount = course.get("discount_amount_cents") or 0
     if discount:
         accepted.add(list_price - int(discount))
