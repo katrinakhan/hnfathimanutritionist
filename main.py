@@ -1,8 +1,10 @@
 import os
 import re
 import secrets
+import smtplib
 import traceback
 from datetime import timedelta
+from email.message import EmailMessage
 
 import stripe
 from dotenv import load_dotenv
@@ -74,6 +76,90 @@ def verify_access_token(token: str, course_id: str) -> bool:
         return data.get("course_id") == course_id
     except (BadSignature, SignatureExpired):
         return False
+
+
+def course_email_configured() -> bool:
+    return bool(
+        os.environ.get("SMTP_HOST")
+        and os.environ.get("SMTP_USER")
+        and os.environ.get("SMTP_PASSWORD")
+    )
+
+
+def buyer_email_from_session(session_data: dict) -> str:
+    details = session_data.get("customer_details") or {}
+    if not isinstance(details, dict):
+        details = _as_dict(details)
+    return (details.get("email") or session_data.get("customer_email") or "").strip()
+
+
+def course_watch_url(course_id: str, access_token: str) -> str:
+    path = url_for("watch_course", course_id=course_id, access=access_token)
+    return f"{public_base_url()}{path}"
+
+
+def send_course_email(to_email: str, course: dict, watch_url: str) -> bool:
+    """Email the lesson link. A failed send must not block the purchase."""
+    if not course_email_configured() or not to_email:
+        return False
+    host = os.environ["SMTP_HOST"]
+    port = int(os.environ.get("SMTP_PORT") or "587")
+    user = os.environ["SMTP_USER"]
+    password = os.environ["SMTP_PASSWORD"]
+    sender = (os.environ.get("MAIL_FROM") or user).strip()
+    lesson_lines = "\n".join(
+        f"- {lesson.get('title')}" for lesson in (course.get("lessons") or [])
+    )
+    body = (
+        f"Your {course['title']} is ready.\n\n"
+        "Open your lessons with this link. It keeps working for a year:\n"
+        f"{watch_url}\n\n"
+        f"{lesson_lines}\n\n"
+        "The written guide for each day is on that same page.\n\n"
+        "HN Fathima\n"
+        "https://fathimawellness.com\n"
+    )
+    message = EmailMessage()
+    message["From"] = f"HN Fathima <{sender}>"
+    message["To"] = to_email
+    message["Subject"] = f"Your {course['title']} lessons"
+    message.set_content(body)
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=20) as smtp:
+                smtp.login(user, password)
+                smtp.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as smtp:
+                smtp.ehlo()
+                smtp.starttls()
+                smtp.ehlo()
+                smtp.login(user, password)
+                smtp.send_message(message)
+    except Exception:
+        app.logger.error("course email failed:\n%s", traceback.format_exc())
+        return False
+    return True
+
+
+def _access_email_already_sent(session_data: dict) -> bool:
+    metadata = session_data.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = _as_dict(metadata)
+    return metadata.get("access_email_sent") == "1"
+
+
+def _mark_access_email_sent(session_data: dict, course_id: str) -> None:
+    metadata = {"course_id": course_id, "access_email_sent": "1"}
+    session_id = session_data.get("id") or ""
+    if str(session_id).startswith("cs_"):
+        stripe.checkout.Session.modify(session_id, metadata=metadata)
+        return
+    payment_intent = session_data.get("payment_intent")
+    if isinstance(payment_intent, dict):
+        payment_intent = payment_intent.get("id")
+    if payment_intent:
+        stripe.PaymentIntent.modify(payment_intent, metadata=metadata)
 
 
 def public_base_url() -> str:
@@ -293,7 +379,12 @@ def course_detail(course_id):
     if not course:
         abort(404)
     owned = has_course_access(course_id)
-    return render_template("course_detail.html", course=course, owned=owned)
+    return render_template(
+        "course_detail.html",
+        course=course,
+        owned=owned,
+        email_lessons=course_email_configured(),
+    )
 
 
 @app.route("/shop/<course_id>/checkout", methods=["POST"])
@@ -406,6 +497,17 @@ def checkout_success():
 
         grant_course_access(course["id"])
         access_token = make_access_token(course["id"])
+        buyer_email = buyer_email_from_session(session_data)
+        email_lessons = course_email_configured()
+        emailed = _access_email_already_sent(session_data)
+        if email_lessons and buyer_email and not emailed:
+            watch_url = course_watch_url(course["id"], access_token)
+            emailed = send_course_email(buyer_email, course, watch_url)
+            if emailed:
+                try:
+                    _mark_access_email_sent(session_data, course["id"])
+                except Exception:
+                    app.logger.error("could not mark course email sent:\n%s", traceback.format_exc())
         try:
             purchase = _purchase_for_analytics(course, session_data, session_id)
         except Exception:
@@ -416,6 +518,9 @@ def checkout_success():
             course=course,
             access_token=access_token,
             purchase=purchase,
+            buyer_email=buyer_email,
+            emailed=emailed,
+            email_lessons=email_lessons,
         )
     except Exception as exc:
         app.logger.error("checkout_success failed:\n%s", traceback.format_exc())

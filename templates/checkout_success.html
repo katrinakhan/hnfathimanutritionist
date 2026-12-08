@@ -55,7 +55,15 @@
                     Start watching
                 </a>
                 <p class="lock-in-text">
-                    Bookmark this page or the course player link so you can return later on this device/browser.
+                    {% if emailed and buyer_email %}
+                    We emailed your lesson link to <strong>{{ buyer_email }}</strong>.
+                    Open that email whenever you want the lessons.
+                    {% elif email_lessons and buyer_email %}
+                    We could not send the email to <strong>{{ buyer_email }}</strong>.
+                    Start watching now, and keep this page so you can come back.
+                    {% else %}
+                    Start watching now. Keep this page so you can come back to the lessons.
+                    {% endif %}
                 </p>
             </section>
         </main>

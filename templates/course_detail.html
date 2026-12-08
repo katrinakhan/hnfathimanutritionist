@@ -95,11 +95,15 @@
                         </button>
                     </form>
                     <p class="course-access-note">
+                        {% if email_lessons %}
+                        After you pay, we email your lesson link to the address you enter at checkout.
+                        Open that email whenever you want the lessons.
+                        You can also start watching on the next page.
+                        {% else %}
                         After you finish paying, you come back to this website.
                         The page says <strong>You're in</strong>.
                         Tap <strong>Start watching</strong> on that page.
-                        <strong>Please bookmark that page.</strong>
-                        You will need the bookmark each time you want the lessons, because this link is not emailed to you.
+                        {% endif %}
                     </p>
                 {% endif %}
             </section>
