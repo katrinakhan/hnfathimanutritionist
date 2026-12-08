@@ -5,6 +5,7 @@ import smtplib
 import traceback
 from datetime import timedelta
 from email.message import EmailMessage
+from urllib.parse import quote
 
 import stripe
 from dotenv import load_dotenv
@@ -94,11 +95,15 @@ def buyer_email_from_session(session_data: dict) -> str:
 
 
 def course_watch_url(course_id: str, access_token: str) -> str:
-    path = url_for("watch_course", course_id=course_id, access=access_token)
-    return f"{public_base_url()}{path}"
+    base = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    if not base and os.environ.get("RENDER"):
+        base = "https://fathimawellness.com"
+    if not base:
+        base = request.url_root.rstrip("/")
+    return f"{base}/my-courses/{course_id}?access={quote(access_token, safe='')}"
 
 
-def send_course_email(to_email: str, course: dict, watch_url: str) -> bool:
+def send_course_email(to_email: str, course: dict, watch_url: str, already_paid: bool = False) -> bool:
     """Email the lesson link. A failed send must not block the purchase."""
     if not course_email_configured() or not to_email:
         return False
@@ -110,8 +115,15 @@ def send_course_email(to_email: str, course: dict, watch_url: str) -> bool:
     lesson_lines = "\n".join(
         f"- {lesson.get('title')}" for lesson in (course.get("lessons") or [])
     )
+    if already_paid:
+        opening = (
+            f"You already paid for {course['title']}. "
+            "This email keeps your lesson link, so you do not have to look for the old page.\n\n"
+        )
+    else:
+        opening = f"Your {course['title']} is ready.\n\n"
     body = (
-        f"Your {course['title']} is ready.\n\n"
+        f"{opening}"
         "Open your lessons with this link. It keeps working for a year:\n"
         f"{watch_url}\n\n"
         f"{lesson_lines}\n\n"
@@ -597,6 +609,82 @@ def watch_course(course_id):
         course=course,
         sections=group_course_sections(course),
     )
+
+
+def _session_metadata(session_data: dict) -> dict:
+    metadata = session_data.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = _as_dict(metadata)
+    return metadata
+
+
+def _is_gut_purchase(session_data: dict) -> bool:
+    metadata = _session_metadata(session_data)
+    course_id = metadata.get("course_id") or session_data.get("client_reference_id")
+    if course_id:
+        return course_id == "3-day-gut-health"
+    amount = session_data.get("amount_total")
+    currency = (session_data.get("currency") or "").lower()
+    try:
+        paid = int(amount)
+    except (TypeError, ValueError):
+        return False
+    return currency == "usd" and paid in (600, 900)
+
+
+def email_existing_gut_buyers() -> tuple[int, int]:
+    """Send the lesson link to people who already paid for the gut course."""
+    course = get_course("3-day-gut-health")
+    if course is None or not stripe.api_key or not course_email_configured():
+        return (0, 0)
+    sent = 0
+    already = 0
+    seen: set[str] = set()
+    starting_after = None
+    while True:
+        kwargs = {"limit": 100, "status": "complete"}
+        if starting_after:
+            kwargs["starting_after"] = starting_after
+        page = _as_dict(stripe.checkout.Session.list(**kwargs))
+        data = page.get("data") or []
+        if not data:
+            break
+        for raw in data:
+            session_data = _as_dict(raw)
+            if session_data.get("payment_status") not in ("paid", "no_payment_required"):
+                continue
+            if not _is_gut_purchase(session_data):
+                continue
+            email = buyer_email_from_session(session_data)
+            if not email:
+                continue
+            key = email.lower()
+            if _access_email_already_sent(session_data) or key in seen:
+                already += 1
+                seen.add(key)
+                continue
+            token = make_access_token(course["id"])
+            watch_url = course_watch_url(course["id"], token)
+            if not send_course_email(email, course, watch_url, already_paid=True):
+                continue
+            try:
+                _mark_access_email_sent(session_data, course["id"])
+            except Exception:
+                app.logger.error("could not mark past gut email sent:\n%s", traceback.format_exc())
+            seen.add(key)
+            sent += 1
+        if not page.get("has_more"):
+            break
+        starting_after = _as_dict(data[-1]).get("id")
+    app.logger.info("Past gut lesson emails: %s sent, %s already had one", sent, already)
+    return (sent, already)
+
+
+if os.environ.get("RENDER") and course_email_configured() and stripe.api_key:
+    try:
+        email_existing_gut_buyers()
+    except Exception:
+        app.logger.error("past gut buyer email failed:\n%s", traceback.format_exc())
 
 
 if __name__ == "__main__":
