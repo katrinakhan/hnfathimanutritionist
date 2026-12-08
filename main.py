@@ -618,24 +618,20 @@ def _session_metadata(session_data: dict) -> dict:
     return metadata
 
 
-def _is_gut_purchase(session_data: dict) -> bool:
+def _paid_course(session_data: dict):
     metadata = _session_metadata(session_data)
     course_id = metadata.get("course_id") or session_data.get("client_reference_id")
     if course_id:
-        return course_id == "3-day-gut-health"
-    amount = session_data.get("amount_total")
-    currency = (session_data.get("currency") or "").lower()
-    try:
-        paid = int(amount)
-    except (TypeError, ValueError):
-        return False
-    return currency == "usd" and paid in (600, 900)
+        return get_course(course_id)
+    return _course_for_amount(
+        session_data.get("amount_total"),
+        session_data.get("currency") or "usd",
+    )
 
 
-def email_existing_gut_buyers() -> tuple[int, int]:
-    """Send the lesson link to people who already paid for the gut course."""
-    course = get_course("3-day-gut-health")
-    if course is None or not stripe.api_key or not course_email_configured():
+def email_existing_buyers() -> tuple[int, int]:
+    """Send each buyer the lesson link for the course they already paid for."""
+    if not stripe.api_key or not course_email_configured():
         return (0, 0)
     sent = 0
     already = 0
@@ -653,12 +649,13 @@ def email_existing_gut_buyers() -> tuple[int, int]:
             session_data = _as_dict(raw)
             if session_data.get("payment_status") not in ("paid", "no_payment_required"):
                 continue
-            if not _is_gut_purchase(session_data):
+            course = _paid_course(session_data)
+            if course is None:
                 continue
             email = buyer_email_from_session(session_data)
             if not email:
                 continue
-            key = email.lower()
+            key = f"{email.lower()}|{course['id']}"
             if _access_email_already_sent(session_data) or key in seen:
                 already += 1
                 seen.add(key)
@@ -670,21 +667,21 @@ def email_existing_gut_buyers() -> tuple[int, int]:
             try:
                 _mark_access_email_sent(session_data, course["id"])
             except Exception:
-                app.logger.error("could not mark past gut email sent:\n%s", traceback.format_exc())
+                app.logger.error("could not mark past course email sent:\n%s", traceback.format_exc())
             seen.add(key)
             sent += 1
         if not page.get("has_more"):
             break
         starting_after = _as_dict(data[-1]).get("id")
-    app.logger.info("Past gut lesson emails: %s sent, %s already had one", sent, already)
+    app.logger.info("Past lesson emails: %s sent, %s already had one", sent, already)
     return (sent, already)
 
 
 if os.environ.get("RENDER") and course_email_configured() and stripe.api_key:
     try:
-        email_existing_gut_buyers()
+        email_existing_buyers()
     except Exception:
-        app.logger.error("past gut buyer email failed:\n%s", traceback.format_exc())
+        app.logger.error("past buyer email failed:\n%s", traceback.format_exc())
 
 
 if __name__ == "__main__":
